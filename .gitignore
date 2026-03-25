@@ -1,0 +1,21 @@
+# Xcode
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+*.ipa
+*.dSYM.zip
+*.dSYM
+build/
+
+# XcodeGen (generated — recreate with `xcodegen generate`)
+DV1Capture.xcodeproj/
+
+# macOS
+.DS_Store
+
+# Swift Package Manager
+.build/
+*.resolved
+
+# UI preview (local only)
+ui-preview.html

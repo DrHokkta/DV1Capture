@@ -1,0 +1,69 @@
+# GitHub Actions — build DV1Capture for iOS (unsigned IPA)
+#
+# SETUP:
+# 1. Push this repo to GitHub (can be private)
+# 2. Go to Actions tab → "Build iOS IPA" → Run workflow
+# 3. Download the IPA from Artifacts
+# 4. Install on your iPhone 13 Pro Max via AltStore (free, sideload)
+#    AltStore: https://altstore.io
+#    The app must be re-signed by AltStore every 7 days.
+#
+# For paid Apple Developer account ($99/yr): add your signing cert + provisioning profile
+# as GitHub Secrets and update the xcodebuild command accordingly.
+
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:   # allows manual trigger from GitHub Actions UI
+
+jobs:
+  build:
+    runs-on: macos-14    # Apple Silicon Mac — fastest free runner
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 16.2
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '16.2'
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build (unsigned, for sideloading)
+        run: |
+          xcodebuild archive \
+            -project DV1Capture.xcodeproj \
+            -scheme DV1Capture \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "${{ runner.temp }}/DV1Capture.xcarchive" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package IPA
+        run: |
+          mkdir -p "${{ runner.temp }}/Payload"
+          cp -r "${{ runner.temp }}/DV1Capture.xcarchive/Products/Applications/DV1Capture.app" \
+                "${{ runner.temp }}/Payload/"
+          cd "${{ runner.temp }}"
+          zip -r DV1Capture.ipa Payload/
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DV1Capture-IPA
+          path: ${{ runner.temp }}/DV1Capture.ipa
+          retention-days: 30

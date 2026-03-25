@@ -1,0 +1,55 @@
+# XcodeGen project spec — generates DV1Capture.xcodeproj
+# Install: brew install xcodegen
+# Run:     xcodegen generate
+
+name: DV1Capture
+options:
+  bundleIdPrefix: com.dv1
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "15.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    TARGETED_DEVICE_FAMILY: "1"       # iPhone only
+    ENABLE_BITCODE: NO
+    DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+
+targets:
+  DV1Capture:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dv1.capture
+        PRODUCT_NAME: DV1Capture
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        # Set DEVELOPMENT_TEAM to your Apple Team ID before building
+        # Find it at developer.apple.com → Account → Membership
+        DEVELOPMENT_TEAM: ""
+    info:
+      path: Info.plist
+      properties:
+        CFBundleName: DV1 Capture
+        CFBundleDisplayName: DV1 Capture
+        NSCameraUsageDescription: "DV1 Capture needs camera access to scan teeth using LiDAR and video."
+        NSMicrophoneUsageDescription: "Microphone access is required by ARKit session initialization."
+        UIRequiredDeviceCapabilities:
+          - arkit
+          - lidar-depth-camera
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations: {}
+        UILaunchScreen: {}
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+    # No special entitlements needed — camera access is controlled by
+    # NSCameraUsageDescription in Info.plist above
