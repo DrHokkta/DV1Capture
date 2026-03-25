@@ -4,6 +4,8 @@ struct ContentView: View {
 
     @StateObject private var captureManager = CaptureManager()
     @State private var showingShareSheet = false
+    @State private var zipURL: URL?
+    @State private var showCameraSettings = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -64,7 +66,7 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showingShareSheet) {
-            if let url = captureManager.exportedDirectoryURL {
+            if let url = zipURL {
                 ShareSheet(items: [url])
             }
         }
@@ -75,6 +77,23 @@ struct ContentView: View {
             Button("OK") { captureManager.errorMessage = nil }
         } message: {
             Text(captureManager.errorMessage ?? "")
+        }
+        .alert("Camera Access Required", isPresented: $showCameraSettings) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("DV1 Capture needs camera access for LiDAR scanning. Please enable it in Settings.")
+        }
+        .onReceive(captureManager.$errorMessage) { msg in
+            // Detect camera permission denial from ARKit error
+            if let msg, msg.lowercased().contains("camera") && msg.lowercased().contains("denied") ||
+               msg?.lowercased().contains("not authorized") == true {
+                showCameraSettings = true
+            }
         }
     }
 
@@ -115,6 +134,7 @@ struct ContentView: View {
         switch captureManager.trackingState {
         case "Tracking OK": return .green
         case let s where s.contains("Move"):  return .orange
+        case "Interrupted": return .red
         default: return .yellow
         }
     }
@@ -165,8 +185,22 @@ struct ContentView: View {
     private func startExportAndShare() {
         Task {
             await captureManager.exportNerfstudioDataset()
-            if captureManager.exportedDirectoryURL != nil {
-                showingShareSheet = true
+            guard let dir = captureManager.exportedDirectoryURL else { return }
+
+            // Zip the session directory for reliable sharing across all targets.
+            // NSFileCoordinator with .forUploading auto-creates a zip for directories.
+            let coordinator = NSFileCoordinator()
+            var coordError: NSError?
+            coordinator.coordinate(readingItemAt: dir, options: .forUploading, error: &coordError) { tempZipURL in
+                let dest = FileManager.default.temporaryDirectory
+                    .appendingPathComponent(dir.lastPathComponent + ".zip")
+                try? FileManager.default.removeItem(at: dest)
+                try? FileManager.default.copyItem(at: tempZipURL, to: dest)
+                self.zipURL = dest
+                self.showingShareSheet = true
+            }
+            if let coordError {
+                captureManager.errorMessage = "Zip failed: \(coordError.localizedDescription)"
             }
         }
     }

@@ -2,6 +2,7 @@ import ARKit
 import CoreImage
 import simd
 import Foundation
+import UIKit
 
 // MARK: - Data Models
 
@@ -111,6 +112,10 @@ final class CaptureManager: NSObject, ObservableObject {
     private var lastCaptureTimestamp: TimeInterval = 0
     private(set) var sessionDirectory: URL?
     private let fileWriter = FileWriter()
+    private let haptic = UIImpactFeedbackGenerator(style: .medium)
+
+    // MARK: Minimum storage — 1 GB headroom for a full capture session
+    private let minimumStorageBytes: Int64 = 1_073_741_824
 
     // MARK: Session identity — prevents in-flight writes from a discarded session
     // from corrupting a new session's directory.
@@ -157,6 +162,13 @@ final class CaptureManager: NSObject, ObservableObject {
     private func deleteSessionDirectory(_ dir: URL?) {
         guard let dir else { return }
         try? FileManager.default.removeItem(at: dir)
+    }
+
+    /// Returns available storage in bytes, or nil if it can't be determined.
+    private func availableStorageBytes() -> Int64? {
+        let home = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        guard let values = try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]) else { return nil }
+        return values.volumeAvailableCapacityForImportantUsage
     }
 
     // MARK: - Session Control
@@ -211,6 +223,15 @@ final class CaptureManager: NSObject, ObservableObject {
         // Guard against double-tap
         guard phase == .idle else { return }
 
+        // Check available storage before starting
+        if let available = availableStorageBytes(), available < minimumStorageBytes {
+            let mbAvailable = available / 1_048_576
+            errorMessage = "Low storage: \(mbAvailable) MB free. Need at least 1 GB for a full capture."
+            return
+        }
+
+        haptic.impactOccurred()
+
         // Delete any previous discarded session directory still on disk
         deleteSessionDirectory(sessionDirectory)
 
@@ -228,6 +249,7 @@ final class CaptureManager: NSObject, ObservableObject {
     }
 
     func advancePass() {
+        haptic.impactOccurred()
         switch phase {
         case .pass1: phase = .pass2
         case .pass2: phase = .pass3
@@ -238,6 +260,7 @@ final class CaptureManager: NSObject, ObservableObject {
     }
 
     func finishCapture() {
+        haptic.impactOccurred(intensity: 1.0)
         phase = .complete
         pauseARSession()
     }
@@ -493,6 +516,22 @@ extension CaptureManager: ARSessionDelegate {
     nonisolated func session(_ session: ARSession, didFailWithError error: Error) {
         Task { @MainActor [weak self] in
             self?.errorMessage = error.localizedDescription
+        }
+    }
+
+    nonisolated func sessionWasInterrupted(_ session: ARSession) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.trackingState = "Interrupted"
+            if self.phase.isActivePass {
+                self.errorMessage = "Session interrupted (phone call, Siri, etc). Tracking may need to recover."
+            }
+        }
+    }
+
+    nonisolated func sessionInterruptionEnded(_ session: ARSession) {
+        Task { @MainActor [weak self] in
+            self?.trackingState = "Recovering..."
         }
     }
 
